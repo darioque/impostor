@@ -1,19 +1,21 @@
 'use strict';
 /*
  * Cómo funciona sin internet:
- * Quien reparte arma la ronda (categoría, palabra, impostores) y la empaqueta en un código de 7 letras.
- * Cada celular decodifica el mismo código y calcula, de forma determinística, quiénes son los impostores.
+ * Quien crea la partida elige opciones y categorías; eso + una semilla al azar se empaqueta en un código de 12 caracteres.
+ * Cada celular decodifica el mismo código y calcula, de forma determinística, la ronda 1, 2, 3...:
+ * la palabra (recorriendo una mezcla de todas las palabras, sin repetir) y quiénes son los impostores.
  * Cada celular solo muestra el rol de SU número de jugador.
  */
 
 // ---------- utilidades ----------
 const $ = (s) => document.querySelector(s);
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 símbolos, sin I/O/0/1
-const MASK30 = 0x3fffffff;
-const MUL = 0x2545f491 | 1;
-const ADD = 0x15a4e35;
-let MUL_INV = MUL;
-for (let i = 0; i < 5; i++) MUL_INV = Math.imul(MUL_INV, 2 - Math.imul(MUL, MUL_INV));
+const CODE_LEN = 12; // 60 bits = 54 de datos + 6 de control
+const BITS = 54n;
+const MASK = (1n << BITS) - 1n;
+const MUL = (0x2545f4914f6cdd1dn & MASK) | 1n;
+const ADD = 0x1b873593a5e1n;
+const MUL_INV = (() => { let x = MUL; for (let i = 0; i < 6; i++) x = (x * (2n - MUL * x)) & MASK; return x; })();
 
 function fnv(str) {
   let h = 0x811c9dc5;
@@ -28,11 +30,16 @@ function mulberry32(a) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+function shuffle(arr, rng) {
+  for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+  return arr;
+}
 function rand(n) { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
 const store = {
   get(k, d) { try { const v = localStorage.getItem('imp.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('imp.' + k, JSON.stringify(v)); } catch {} },
 };
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 // ---------- datos ----------
 const CATS = window.CATEGORIAS.map((c) => {
@@ -46,57 +53,72 @@ const CATS = window.CATEGORIAS.map((c) => {
   }
   return { id: c.id, name: c.nombre, emoji: c.emoji, adult: !!c.adulto, words };
 });
+if (CATS.length > 32) throw new Error('Máximo 32 categorías');
 const DATA_HASH = fnv(CATS.map((c) => c.id + ':' + c.words.join('|')).join('#'));
 const DATA_VER = [0, 5, 10, 15].map((s) => ALPHA[(DATA_HASH >>> s) & 31]).join('');
 
-// ---------- código de ronda ----------
-// payload (30 bits): seed 8 | palabra 10 | categoría 6 | pista 1 | impostores-1 2 | jugadores-3 3
-function encodeRound(r) {
-  const p = (r.seed | (r.word << 8) | (r.cat << 18) | ((r.hint ? 1 : 0) << 24) | ((r.impostors - 1) << 25) | ((r.players - 3) << 27)) >>> 0;
-  const x = ((Math.imul(p, MUL) & MASK30) + ADD) & MASK30;
-  const chk = fnv(p + ':' + DATA_HASH) & 31;
-  let n = x * 32 + chk;
+// ---------- código de partida ----------
+// payload (54 bits): semilla 16 | categorías 32 (una por bit) | pista 1 | impostores-1 2 | jugadores-3 3
+function encodeGame(g) {
+  const p = BigInt(g.seed) | (BigInt(g.mask >>> 0) << 16n) | (BigInt(g.hint ? 1 : 0) << 48n) | (BigInt(g.impostors - 1) << 49n) | (BigInt(g.players - 3) << 51n);
+  const x = (p * MUL + ADD) & MASK;
+  const chk = BigInt(fnv(p.toString(36) + ':' + DATA_HASH) & 63);
+  let n = (x << 6n) | chk;
   let s = '';
-  for (let i = 0; i < 7; i++) { s = ALPHA[n % 32] + s; n = Math.floor(n / 32); }
+  for (let i = 0; i < CODE_LEN; i++) { s = ALPHA[Number(n & 31n)] + s; n >>= 5n; }
   return s;
 }
-function normalizeCode(s) {
-  return s.toUpperCase().replace(/[\s\-_.·]/g, '');
-}
-function decodeRound(input) {
+function normalizeCode(s) { return s.toUpperCase().replace(/[\s\-_.·]/g, ''); }
+function decodeGame(input) {
   const s = normalizeCode(input);
-  if (s.length !== 7) return { error: 'El código tiene 7 caracteres (letras y números).' };
-  let n = 0;
+  if (s.length !== CODE_LEN) return { error: `El código de la partida tiene ${CODE_LEN} caracteres (pusiste ${s.length}).` };
+  let n = 0n;
   for (const ch of s) {
     const v = ALPHA.indexOf(ch);
     if (v < 0) return { error: `“${ch}” no va en un código. Revisalo (no se usan 0, 1, I ni O).` };
-    n = n * 32 + v;
+    n = (n << 5n) | BigInt(v);
   }
-  const chk = n % 32;
-  const x = Math.floor(n / 32);
-  const p = (Math.imul((x - ADD) & MASK30, MUL_INV) & MASK30) >>> 0;
-  if ((fnv(p + ':' + DATA_HASH) & 31) !== chk) {
+  const chk = Number(n & 63n);
+  const x = n >> 6n;
+  const p = (((x - ADD) & MASK) * MUL_INV) & MASK;
+  if ((fnv(p.toString(36) + ':' + DATA_HASH) & 63) !== chk) {
     return { error: `Código inválido. Revisá que esté bien escrito. Si está bien, puede que tengan versiones distintas de la app: comparen la versión de palabras (la tuya es ${DATA_VER}).` };
   }
-  const r = {
-    seed: p & 255, word: (p >>> 8) & 1023, cat: (p >>> 18) & 63, hint: !!((p >>> 24) & 1),
-    impostors: ((p >>> 25) & 3) + 1, players: ((p >>> 27) & 7) + 3, payload: p,
+  const g = {
+    seed: Number(p & 0xffffn), mask: Number((p >> 16n) & 0xffffffffn) >>> 0, hint: ((p >> 48n) & 1n) === 1n,
+    impostors: Number((p >> 49n) & 3n) + 1, players: Number((p >> 51n) & 7n) + 3, key: p.toString(36),
   };
-  if (!CATS[r.cat] || r.word >= CATS[r.cat].words.length || r.impostors >= r.players) return { error: 'Código inválido.' };
-  return r;
+  const cats = CATS.map((_, i) => i).filter((i) => (g.mask >>> i) & 1);
+  const outOfRange = CATS.length < 32 && (g.mask >>> CATS.length) !== 0;
+  if (!cats.length || outOfRange || g.impostors >= g.players) return { error: 'Código inválido.' };
+  g.cats = cats;
+  return g;
 }
-function deriveRound(r) {
-  const rng = mulberry32(fnv('ronda:' + r.payload));
-  const order = Array.from({ length: r.players }, (_, i) => i + 1);
-  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-  const impostors = order.slice(0, r.impostors).sort((a, b) => a - b);
-  const starter = 1 + Math.floor(rng() * r.players);
-  const cat = CATS[r.cat];
-  return { ...r, impostorSet: impostors, starter, catName: cat.name, catEmoji: cat.emoji, secret: cat.words[r.word] };
+
+// Orden de palabras de la partida: todas las palabras de las categorías elegidas, mezcladas con la semilla.
+// Se recorre una por ronda (no se repiten); si se terminan, se vuelve a mezclar.
+const poolCache = new Map();
+function poolFor(g, epoch) {
+  const k = g.key + ':' + epoch;
+  if (!poolCache.has(k)) {
+    const pool = [];
+    for (const ci of g.cats) for (let wi = 0; wi < CATS[ci].words.length; wi++) pool.push([ci, wi]);
+    poolCache.set(k, shuffle(pool, mulberry32(fnv('mazo:' + k))));
+  }
+  return poolCache.get(k);
 }
-function withPayload(r) {
-  const code = encodeRound(r);
-  return { code, round: decodeRound(code) };
+function poolSize(g) { return g.cats.reduce((a, ci) => a + CATS[ci].words.length, 0); }
+function deriveRound(g, n) {
+  const size = poolSize(g);
+  const [ci, wi] = poolFor(g, Math.floor((n - 1) / size))[(n - 1) % size];
+  const rng = mulberry32(fnv('ronda:' + g.key + ':' + n));
+  const order = shuffle(Array.from({ length: g.players }, (_, i) => i + 1), rng);
+  return {
+    n, players: g.players, impostors: g.impostors, hint: g.hint,
+    impostorSet: order.slice(0, g.impostors).sort((a, b) => a - b),
+    starter: 1 + Math.floor(rng() * g.players),
+    catName: CATS[ci].name, catEmoji: CATS[ci].emoji, secret: CATS[ci].words[wi],
+  };
 }
 
 // ---------- estado ----------
@@ -104,25 +126,14 @@ const defaults = { players: 4, impostors: 1, hint: true, adult: false, cats: CAT
 let settings = Object.assign({}, defaults, store.get('settings', {}));
 let seat = store.get('seat', 1);
 let mode = 'multi';
-let current = null; // ronda derivada actual
-let currentCode = store.get('code', null);
+let game = store.get('game', null); // { code, round }
+if (game && (!game.code || decodeGame(game.code).error)) game = null;
+let gameData = null;
+let current = null;
 
-function markUsed(r) {
-  const used = store.get('used', {});
-  const id = CATS[r.cat].id;
-  const list = used[id] || [];
-  if (!list.includes(r.word)) list.push(r.word);
-  used[id] = list;
-  store.set('used', used);
-}
-function pickRound() {
-  const pool = CATS.map((c, i) => ({ c, i })).filter(({ c }) => settings.cats.includes(c.id) && (!c.adult || settings.adult));
-  if (!pool.length) return null;
-  const { c, i } = pool[rand(pool.length)];
-  const used = store.get('used', {});
-  let free = c.words.map((_, k) => k).filter((k) => !(used[c.id] || []).includes(k));
-  if (!free.length) { used[c.id] = []; store.set('used', used); free = c.words.map((_, k) => k); }
-  return { players: settings.players, impostors: settings.impostors, hint: settings.hint, cat: i, word: free[rand(free.length)], seed: rand(256) };
+function saveGame() { store.set('game', game); }
+function selectedCatIdx() {
+  return CATS.map((c, i) => ({ c, i })).filter(({ c }) => settings.cats.includes(c.id) && (!c.adult || settings.adult)).map(({ i }) => i);
 }
 
 // ---------- navegación ----------
@@ -142,6 +153,7 @@ document.addEventListener('click', (e) => {
 });
 
 // ---------- inicio ----------
+function fmtCode(c) { return (c.match(/.{1,4}/g) || []).join(' '); }
 function renderHome() {
   const seats = $('#seats');
   seats.innerHTML = '';
@@ -152,15 +164,13 @@ function renderHome() {
     b.onclick = () => { seat = i; store.set('seat', i); renderHome(); };
     seats.appendChild(b);
   }
-  const resume = $('#btn-resume');
-  resume.hidden = !currentCode;
-  if (currentCode) $('#resume-code').textContent = '· ' + fmtCode(currentCode);
+  $('#btn-resume').hidden = !game;
+  $('#btn-new').classList.toggle('primary', !game);
+  if (game) $('#resume-code').textContent = `Ronda ${game.round} · código ${fmtCode(game.code)}`;
 }
-$('#btn-resume').onclick = () => openRole(currentCode);
+$('#btn-resume').onclick = () => openRole();
 $('#dver').textContent = DATA_VER;
 $('#nwords').textContent = CATS.reduce((a, c) => a + c.words.length, 0).toLocaleString('es-AR');
-
-function fmtCode(c) { return c.slice(0, 3) + ' ' + c.slice(3); }
 
 // ---------- opciones ----------
 function clampSettings() {
@@ -170,8 +180,8 @@ function clampSettings() {
   return maxImp;
 }
 function renderSetup() {
-  $('#setup-title').textContent = mode === 'solo' ? 'Un solo celular' : 'Nueva ronda';
-  $('#btn-generate').textContent = mode === 'solo' ? 'Empezar' : 'Generar código';
+  $('#setup-title').textContent = mode === 'solo' ? 'Un solo celular' : 'Nueva partida';
+  $('#btn-generate').textContent = mode === 'solo' ? 'Empezar' : 'Crear partida';
   $('#setup-err').classList.remove('on');
   const maxImp = clampSettings();
   $('#o-players').textContent = settings.players;
@@ -216,59 +226,76 @@ $('#cats-all').onclick = () => { settings.cats = CATS.filter((c) => !c.adult || 
 $('#cats-none').onclick = () => { settings.cats = []; saveSettings(); renderSetup(); };
 
 $('#btn-generate').onclick = () => {
-  const r = pickRound();
-  if (!r) { const e = $('#setup-err'); e.textContent = 'Elegí al menos una categoría.'; e.classList.add('on'); return; }
-  const { code, round } = withPayload(r);
-  markUsed(round);
-  if (mode === 'solo') return startSolo(round);
-  setCurrent(code);
-  $('#host-code').innerHTML = `${code.slice(0, 3)}<span class="sep">·</span>${code.slice(3)}`;
+  const idx = selectedCatIdx();
+  if (!idx.length) { const e = $('#setup-err'); e.textContent = 'Elegí al menos una categoría.'; e.classList.add('on'); return; }
+  const g = { seed: rand(65536), mask: idx.reduce((m, i) => (m | (1 << i)) >>> 0, 0), hint: settings.hint, impostors: settings.impostors, players: settings.players };
+  const code = encodeGame(g);
+  if (mode === 'solo') return startSolo(decodeGame(code));
+  game = { code, round: 1 };
+  store.set('revealed', {});
+  saveGame();
+  $('#host-code').textContent = fmtCode(code);
   go('host');
 };
-$('#btn-host-role').onclick = () => openRole(currentCode);
+$('#btn-host-role').onclick = () => openRole();
 
 // ---------- unirse ----------
 const codeIn = $('#code-in');
 codeIn.addEventListener('input', () => {
-  const raw = normalizeCode(codeIn.value).slice(0, 7);
-  codeIn.value = raw.length > 3 ? raw.slice(0, 3) + ' ' + raw.slice(3) : raw;
+  codeIn.value = fmtCode(normalizeCode(codeIn.value).slice(0, CODE_LEN));
   $('#join-err').classList.remove('on');
 });
 codeIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-join').click(); });
 $('#btn-join').onclick = () => {
-  const r = decodeRound(codeIn.value);
+  const g = decodeGame(codeIn.value);
   const err = $('#join-err');
-  if (r.error) { err.textContent = r.error; err.classList.add('on'); return; }
-  if (seat > r.players) {
-    err.textContent = `Esta ronda es de ${r.players} jugadores y vos sos el ${seat}. Cambiá tu número en el inicio.`;
+  if (g.error) { err.textContent = g.error; err.classList.add('on'); return; }
+  if (seat > g.players) {
+    err.textContent = `Esta partida es de ${g.players} jugadores y vos sos el ${seat}. Cambiá tu número en el inicio.`;
     err.classList.add('on'); return;
   }
-  markUsed(r);
   const code = normalizeCode(codeIn.value);
-  setCurrent(code);
+  if (!game || game.code !== code) { game = { code, round: 1 }; store.set('revealed', {}); saveGame(); }
   codeIn.value = '';
-  openRole(code);
+  openRole();
 };
-function setCurrent(code) {
-  currentCode = code;
-  store.set('code', code);
-  store.set('revealed', false);
-}
 
 // ---------- rol ----------
-function openRole(code) {
-  const r = decodeRound(code);
-  if (r.error) { currentCode = null; store.set('code', null); go('home'); return; }
-  current = deriveRound(r);
-  if (seat > current.players) { alertInline(`Esta ronda es de ${current.players} jugadores y vos sos el ${seat}.`); return; }
-  $('#role-meta').innerHTML = `<span>Código <b>${fmtCode(code)}</b></span><span>Sos el <b>jugador ${seat}</b></span><span><b>${current.players}</b> jugadores · <b>${current.impostors}</b> impostor${current.impostors > 1 ? 'es' : ''}</span>`;
+function openRole() {
+  if (!game) return go('home');
+  gameData = decodeGame(game.code);
+  if (gameData.error) { game = null; saveGame(); return go('home'); }
+  if (seat > gameData.players) {
+    go('join');
+    const e = $('#join-err');
+    e.textContent = `Esta partida es de ${gameData.players} jugadores y vos sos el ${seat}. Cambiá tu número en el inicio.`;
+    e.classList.add('on');
+    return;
+  }
+  renderRound();
+  go('role');
+}
+function renderRound() {
+  current = deriveRound(gameData, game.round);
+  const g = gameData;
+  $('#round-num').textContent = game.round;
+  $('#round-prev').disabled = game.round <= 1;
+  const catsTxt = g.cats.length === 1 ? `${CATS[g.cats[0]].emoji} ${esc(CATS[g.cats[0]].name)}` : `${g.cats.length} categorías mezcladas`;
+  $('#role-meta').innerHTML = `<span>Sos el <b>jugador ${seat}</b></span><span><b>${g.players}</b> jugadores · <b>${g.impostors}</b> impostor${g.impostors > 1 ? 'es' : ''}</span><span>${catsTxt}</span><span>Código <b>${fmtCode(game.code)}</b></span>`;
   $('#starter-num').textContent = current.starter;
   $('#starter-txt').textContent = current.starter === seat ? 'Empezás a hablar vos' : `Empieza a hablar el jugador ${current.starter}`;
   setCard(false);
-  renderResult(store.get('revealed', false));
-  go('role');
+  renderResult(!!store.get('revealed', {})[game.round]);
 }
-function alertInline(msg) { go('join'); const e = $('#join-err'); e.textContent = msg; e.classList.add('on'); }
+function changeRound(d) {
+  game.round = Math.max(1, game.round + d);
+  saveGame();
+  renderRound();
+  window.scrollTo(0, 0);
+}
+$('#btn-next').onclick = () => changeRound(1);
+$('#round-next-small').onclick = () => changeRound(1);
+$('#round-prev').onclick = () => changeRound(-1);
 
 function cardHTML(round, player) {
   const imp = round.impostorSet.includes(player);
@@ -280,7 +307,6 @@ function cardHTML(round, player) {
   return { imp, html: `<div class="lab">La palabra es</div><div class="word">${esc(round.secret)}</div><div class="catl">${round.catEmoji} ${esc(round.catName)}</div><div class="hidehint">Tocá para ocultar</div>` };
 }
 function hiddenHTML(label) { return `<div class="tap"><span class="big">🫣</span>${label || 'Tocá para ver tu rol'}</div><div class="hidehint">Que nadie más mire la pantalla</div>`; }
-function esc(s) { return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 let shown = false;
 function setCard(show) {
@@ -296,16 +322,16 @@ $('#card').onclick = () => setCard(!shown);
 document.addEventListener('visibilitychange', () => { if (document.hidden && shown) setCard(false); });
 
 let confirmTimer;
+function resetRevealBtn() { const b = $('#btn-reveal'); delete b.dataset.armed; b.textContent = 'Revelar quién era el impostor'; clearTimeout(confirmTimer); }
 $('#btn-reveal').onclick = () => {
   const b = $('#btn-reveal');
   if (!b.dataset.armed) {
     b.dataset.armed = '1'; b.textContent = '¿Seguro? Tocá de nuevo para revelar';
     clearTimeout(confirmTimer);
-    confirmTimer = setTimeout(() => { delete b.dataset.armed; b.textContent = 'Revelar quién era el impostor'; }, 3500);
+    confirmTimer = setTimeout(resetRevealBtn, 3500);
     return;
   }
-  delete b.dataset.armed; clearTimeout(confirmTimer);
-  store.set('revealed', true);
+  const rev = store.get('revealed', {}); rev[game.round] = true; store.set('revealed', rev);
   renderResult(true);
 };
 function resultHTML(round) {
@@ -317,6 +343,7 @@ function resultHTML(round) {
     <div class="small muted">${round.catEmoji} ${esc(round.catName)}</div>`;
 }
 function renderResult(on) {
+  resetRevealBtn();
   const box = $('#result');
   box.classList.toggle('on', on);
   $('#btn-reveal').hidden = on;
@@ -325,36 +352,38 @@ function renderResult(on) {
 
 // ---------- un solo celular ----------
 let solo = null;
-function startSolo(round) {
-  solo = { round: deriveRound(round), i: 1, showing: false };
+function startSolo(g) {
+  solo = { g, n: 1, i: 1, showing: false };
   go('solo');
   renderSolo();
 }
 function renderSolo() {
   const body = $('#solo-body');
   const s = solo;
-  if (s.i > s.round.players) {
-    body.innerHTML = `<h2>¡Listo, todos vieron!</h2>
-      <div class="starter"><div class="num">${s.round.starter}</div><div><b>Empieza a hablar el jugador ${s.round.starter}</b><div class="small muted">y sigue en el sentido de las agujas del reloj</div></div></div>
+  const round = deriveRound(s.g, s.n);
+  if (s.i > round.players) {
+    body.innerHTML = `<h2>¡Listo, todos vieron! <span class="muted small">Ronda ${s.n}</span></h2>
+      <div class="starter"><div class="num">${round.starter}</div><div><b>Empieza a hablar el jugador ${round.starter}</b><div class="small muted">y sigue en el sentido de las agujas del reloj</div></div></div>
       <div class="panel result" id="solo-result"></div>
       <button class="btn danger" id="solo-reveal">Revelar quién era el impostor</button>
-      <button class="btn primary" id="solo-again">Otra ronda</button>`;
+      <button class="btn primary" id="solo-again">Siguiente ronda →</button>
+      <button class="btn ghost" data-go="setup" data-mode="solo">Cambiar opciones</button>`;
     $('#solo-reveal').onclick = (e) => {
       const b = e.currentTarget;
       if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = '¿Seguro? Tocá de nuevo para revelar'; return; }
-      const box = $('#solo-result'); box.innerHTML = resultHTML(s.round); box.classList.add('on'); b.hidden = true;
+      const box = $('#solo-result'); box.innerHTML = resultHTML(round); box.classList.add('on'); b.hidden = true;
     };
-    $('#solo-again').onclick = () => { mode = 'solo'; $('#btn-generate').click(); };
+    $('#solo-again').onclick = () => { s.n++; s.i = 1; s.showing = false; renderSolo(); window.scrollTo(0, 0); };
     return;
   }
-  body.innerHTML = `<p class="muted" style="margin-top:6px">Pasale el celu al</p>
+  body.innerHTML = `<p class="muted" style="margin-top:6px">Ronda ${s.n} · Pasale el celu al</p>
     <div class="who">Jugador ${s.i}</div>
-    <p class="muted">de ${s.round.players}</p>
+    <p class="muted">de ${round.players}</p>
     <div class="reveal" id="solo-card"></div>
-    <button class="btn primary" id="solo-next" ${s.showing ? '' : 'disabled style="opacity:.4"'}>${s.i === s.round.players ? 'Ocultar y terminar' : `Ocultar y pasar al jugador ${s.i + 1}`}</button>`;
+    <button class="btn primary" id="solo-next" ${s.showing ? '' : 'disabled style="opacity:.4"'}>${s.i === round.players ? 'Ocultar y terminar' : `Ocultar y pasar al jugador ${s.i + 1}`}</button>`;
   const card = $('#solo-card');
   if (s.showing) {
-    const { imp, html } = cardHTML(s.round, s.i);
+    const { imp, html } = cardHTML(round, s.i);
     card.className = 'reveal shown' + (imp ? ' imp' : '');
     card.innerHTML = html.replace('Tocá para ocultar', '');
   } else {

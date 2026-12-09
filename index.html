@@ -105,7 +105,12 @@ input.codein:focus{border-color:var(--ember)}
 .footer button{color:var(--muted);text-decoration:underline;font-size:13px;margin:0 6px}
 .help h3{margin-top:24px} .help p,.help li{color:#e2d3c6} .help ol,.help ul{padding-left:20px;margin:0 0 12px} .help li{margin-bottom:6px}
 .pass .who{font-size:64px;font-weight:900;color:var(--ember);line-height:1;margin:10px 0}
-.resume{border-color:var(--ember2)}
+.roundbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 0 10px}
+.rtitle{text-align:center;line-height:1}
+.rtitle b{display:block;font-size:44px;font-weight:900;letter-spacing:-.02em;margin-top:2px}
+.rstep{width:44px;height:44px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:22px;font-weight:700;color:var(--muted)}
+.rstep:disabled{opacity:.3}
+.code{font-size:40px}
 </style>
 </head>
 <body>
@@ -121,9 +126,9 @@ input.codein:focus{border-color:var(--ember)}
   <p class="small muted" style="margin-top:8px">Pónganse de acuerdo una vez (ej.: en orden de la ronda) y cada uno elige el suyo.</p>
 
   <div style="height:14px"></div>
-  <button class="btn resume" id="btn-resume" hidden>Volver a mi ronda <span id="resume-code" class="muted"></span></button>
-  <button class="btn primary" data-go="setup" data-mode="multi"><span class="stack">Repartir nueva ronda<small>Te da un código para los demás</small></span></button>
-  <button class="btn" data-go="join"><span class="stack">Tengo un código<small>Lo dictó otro jugador</small></span></button>
+  <button class="btn primary" id="btn-resume" hidden><span class="stack">Seguir la partida<small id="resume-code"></small></span></button>
+  <button class="btn" id="btn-new" data-go="setup" data-mode="multi"><span class="stack">Nueva partida<small>Elegís opciones y te da un código para los demás</small></span></button>
+  <button class="btn" data-go="join"><span class="stack">Unirme a una partida<small>Con el código que dictó otro</small></span></button>
   <button class="btn ghost" data-go="setup" data-mode="solo">Jugar pasando un solo celular</button>
 
   <div class="footer">
@@ -160,44 +165,51 @@ input.codein:focus{border-color:var(--ember)}
     <button class="chip" id="cats-all">Todas</button>
     <button class="chip" id="cats-none">Ninguna</button>
   </div>
-  <p class="small muted">Si elegís varias, cada ronda sale una al azar.</p>
+  <p class="small muted">Si elegís varias, se mezclan: cada ronda sale una palabra de cualquiera de ellas.</p>
   <div class="cats" id="cats"></div>
   <div class="err" id="setup-err"></div>
 
-  <div class="sticky"><button class="btn primary" id="btn-generate" style="margin:0">Generar ronda</button></div>
+  <div class="sticky"><button class="btn primary" id="btn-generate" style="margin:0">Crear partida</button></div>
 </section>
 
 <!-- CODIGO DEL QUE REPARTE -->
 <section class="screen" id="s-host">
   <button class="back" data-go="home">← Inicio</button>
-  <h2>Código de la ronda</h2>
-  <p class="muted">Decíselo en voz alta a los demás. Cada uno lo pone en su celu con <b>“Tengo un código”</b>.</p>
+  <h2>Código de la partida</h2>
+  <p class="muted">Decíselo a los demás: lo ponen una sola vez con <b>“Unirme a una partida”</b>. Después, cada ronda nueva es solo tocar <b>“Siguiente ronda”</b>.</p>
   <div class="code" id="host-code"></div>
-  <button class="btn primary" id="btn-host-role">Ver mi rol →</button>
+  <button class="btn primary" id="btn-host-role">Empezar ronda 1 →</button>
   <p class="small muted" style="text-align:center">Vos también jugás: tu celu solo te muestra lo tuyo.</p>
 </section>
 
 <!-- INGRESAR CODIGO -->
 <section class="screen" id="s-join">
   <button class="back" data-go="home">← Volver</button>
-  <h2>Ingresá el código</h2>
-  <input class="codein" id="code-in" maxlength="10" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="XXX XXXX" inputmode="text">
+  <h2>Código de la partida</h2>
+  <input class="codein" id="code-in" maxlength="16" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX XXXX XXXX" inputmode="text">
   <div class="err" id="join-err"></div>
   <p class="small muted" style="margin-top:10px">Sos el jugador <b id="join-seat"></b> · <button class="small" style="text-decoration:underline;color:var(--ember2)" data-go="home">cambiar</button></p>
   <div style="height:8px"></div>
-  <button class="btn primary" id="btn-join">Ver mi rol →</button>
+  <button class="btn primary" id="btn-join">Unirme →</button>
+  <p class="small muted">Si te sumás con la partida empezada, después ajustá el número de ronda para que coincida con el de los demás.</p>
 </section>
 
 <!-- ROL -->
 <section class="screen" id="s-role">
   <button class="back" data-go="home">← Inicio</button>
+  <div class="roundbar">
+    <button class="rstep" id="round-prev" aria-label="Ronda anterior">−</button>
+    <div class="rtitle"><span class="small muted">Ronda</span><b id="round-num">1</b></div>
+    <button class="rstep" id="round-next-small" aria-label="Ronda siguiente">+</button>
+  </div>
   <div class="meta" id="role-meta"></div>
   <div class="reveal" id="card"></div>
   <div class="starter"><div class="num" id="starter-num"></div><div><b id="starter-txt">Empieza a hablar</b><div class="small muted">y sigue en el sentido de las agujas del reloj</div></div></div>
   <div class="panel result" id="result"></div>
   <button class="btn danger" id="btn-reveal">Revelar quién era el impostor</button>
-  <button class="btn primary" data-go="setup" data-mode="multi">Repartir otra ronda</button>
-  <button class="btn" data-go="join">Ingresar otro código</button>
+  <button class="btn primary" id="btn-next">Siguiente ronda →</button>
+  <p class="small muted" style="text-align:center;margin-top:-2px">Todos tocan “Siguiente ronda” a la vez. Fíjense que el número de ronda sea el mismo en todos los celus.</p>
+  <button class="btn ghost" data-go="setup" data-mode="multi">Cambiar opciones (nueva partida y código)</button>
 </section>
 
 <!-- UN SOLO CELULAR -->
@@ -212,15 +224,17 @@ input.codein:focus{border-color:var(--ember)}
   <h2>Cómo se juega</h2>
   <ol>
     <li>Cada uno elige su <b>número de jugador</b> en el inicio (una sola vez, queda guardado).</li>
-    <li>Uno toca <b>Repartir nueva ronda</b>, elige categorías y le sale un <b>código</b>. Lo dice en voz alta.</li>
-    <li>Los demás tocan <b>Tengo un código</b> y lo escriben. Todos tocan su tarjeta para ver su rol.</li>
+    <li>Uno toca <b>Nueva partida</b>, elige opciones y categorías y le sale un <b>código</b>. Lo dice en voz alta.</li>
+    <li>Los demás tocan <b>Unirme a una partida</b> y lo escriben (una sola vez). Todos tocan su tarjeta para ver su rol.</li>
     <li>Todos ven la misma palabra, menos el impostor, que ve <b>“SOS EL IMPOSTOR”</b>.</li>
     <li>Empezando por quien diga la app, cada uno dice una palabra o pista sobre la palabra secreta, sin ser tan obvio que el impostor la adivine.</li>
     <li>Después de una o varias vueltas, votan quién es el impostor. Si lo agarran, el impostor tiene una última chance: si adivina la palabra, gana igual.</li>
-    <li>Tocan <b>Revelar</b> para ver quién era. Cualquiera puede repartir la ronda siguiente.</li>
+    <li>Tocan <b>Revelar</b> para ver quién era, y después todos <b>Siguiente ronda</b>: nueva palabra y nuevo impostor, sin códigos. Las palabras no se repiten dentro de la partida.</li>
+    <li>Si un celu quedó en otra ronda (alguien tocó de más), se corrige con los botones − y + al lado del número de ronda.</li>
+    <li>Para cambiar categorías o cantidad de jugadores: <b>Cambiar opciones</b>, y se arma una partida nueva con otro código.</li>
   </ol>
   <h3>Sin internet</h3>
-  <p>La app no necesita internet para jugar: el código ya trae todo y cada celu calcula su rol solo. Lo único que hace falta es <b>abrir la página una vez con internet antes del viaje</b> e instalarla:</p>
+  <p>La app no necesita internet para jugar: el código de la partida ya trae todo y cada celu calcula cada ronda solo. Lo único que hace falta es <b>abrir la página una vez con internet antes del viaje</b> e instalarla:</p>
   <ul>
     <li><b>Android (Chrome):</b> menú ⋮ → <b>Instalar app</b> o <b>Agregar a pantalla principal</b>.</li>
     <li><b>iPhone (Safari):</b> botón compartir → <b>Agregar a inicio</b>.</li>
