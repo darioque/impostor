@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Impostor</title>
+<meta name="theme-color" content="#120d0b">
+<meta name="description" content="El juego del impostor, cada uno con su celu y sin internet.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Impostor">
+<style>
+:root{
+  --bg:#120d0b; --bg2:#1a1310; --card:#221915; --line:#3a2b24; --line2:#4d3a30;
+  --text:#f6eadf; --muted:#a8968a; --dim:#76665c;
+  --ember:#ff7a3d; --ember2:#ffb067; --red:#ff3b47; --cream:#fff3e4; --ok:#7fd08a;
+  --r:18px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{
+  background:radial-gradient(120% 60% at 50% 0%, #2a1a12 0%, var(--bg) 60%) fixed, var(--bg);
+  color:var(--text); font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  touch-action:manipulation; -webkit-user-select:none; user-select:none;
+}
+main{max-width:480px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 18px) 18px calc(env(safe-area-inset-bottom) + 28px);min-height:100%}
+.screen{display:none;animation:in .22s ease-out}
+.screen.on{display:block}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+h1{font-size:44px;line-height:1;margin:18px 0 4px;font-weight:900;letter-spacing:-.03em;text-transform:uppercase}
+h1 .q{color:var(--ember)}
+h2{font-size:24px;margin:6px 0 14px;font-weight:800;letter-spacing:-.02em}
+h3{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:22px 0 10px;font-weight:700}
+p{margin:0 0 12px}
+.sub{color:var(--muted);margin-bottom:26px}
+.muted{color:var(--muted)} .small{font-size:13px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:58px;padding:14px 18px;border-radius:var(--r);
+  font-weight:800;font-size:18px;background:var(--card);border:1px solid var(--line);margin-bottom:12px;transition:transform .08s}
+.btn:active{transform:scale(.98)}
+.btn.primary{background:linear-gradient(180deg,var(--ember2),var(--ember));color:#2a1206;border:0;box-shadow:0 8px 30px -10px #ff7a3d99}
+.btn.danger{background:#3a1416;border-color:#6b2328;color:#ffb3b8}
+.btn.ghost{background:none;border:0;color:var(--muted);font-weight:600;font-size:15px;min-height:44px}
+.btn small{display:block;font-weight:600;font-size:13px;opacity:.75}
+.btn .stack{text-align:center;line-height:1.2}
+.back{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-weight:600;padding:8px 0;margin-bottom:4px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .lbl{font-weight:700} .row .hint{font-size:13px;color:var(--muted)}
+.stepper{display:flex;align-items:center;gap:6px}
+.stepper button{width:44px;height:44px;border-radius:12px;background:var(--bg2);border:1px solid var(--line2);font-size:22px;font-weight:700}
+.stepper button:disabled{opacity:.3}
+.stepper output{min-width:34px;text-align:center;font-size:22px;font-weight:800}
+.switch{position:relative;width:54px;height:32px;flex:none}
+.switch input{appearance:none;-webkit-appearance:none;margin:0;width:54px;height:32px;border-radius:99px;background:var(--line2);transition:.15s}
+.switch input:checked{background:var(--ember)}
+.switch input::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:var(--cream);transition:.15s}
+.switch input:checked::after{left:25px}
+.seats{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.seat{height:52px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-size:20px;font-weight:800}
+.seat.on{background:var(--ember);color:#2a1206;border-color:var(--ember)}
+.cats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cat{display:flex;align-items:center;gap:8px;text-align:left;padding:11px 12px;border-radius:14px;background:var(--card);border:1px solid var(--line);min-height:58px;line-height:1.15}
+.cat .e{font-size:22px;flex:none}
+.cat .n{font-weight:700;font-size:14px}
+.cat .c{font-size:11px;color:var(--dim);display:block;margin-top:2px}
+.cat.on{border-color:var(--ember);background:#3a2014}
+.cat.on .c{color:var(--ember2)}
+.cat.adult{border-style:dashed}
+.chips{display:flex;gap:8px;margin-bottom:10px}
+.chip{padding:8px 14px;border-radius:99px;background:var(--card);border:1px solid var(--line);font-weight:700;font-size:14px}
+.sticky{position:sticky;bottom:0;padding:14px 0 calc(env(safe-area-inset-bottom) + 6px);background:linear-gradient(180deg,transparent,var(--bg) 30%)}
+.code{font:900 52px/1 ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.06em;text-align:center;padding:26px 8px;margin:10px 0 18px;
+  background:var(--card);border:1px dashed var(--ember);border-radius:var(--r);color:var(--cream)}
+.code .sep{opacity:.35}
+input.codein{width:100%;font:800 34px/1 ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.12em;text-align:center;text-transform:uppercase;
+  padding:20px 10px;border-radius:var(--r);border:1px solid var(--line2);background:var(--card);color:var(--cream);outline:none;-webkit-user-select:text;user-select:text}
+input.codein:focus{border-color:var(--ember)}
+.err{color:#ff9aa1;background:#3a1416;border:1px solid #6b2328;border-radius:12px;padding:10px 12px;margin:12px 0;font-size:14px;display:none}
+.err.on{display:block}
+.meta{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted);margin-bottom:14px}
+.meta b{color:var(--text)}
+.reveal{position:relative;min-height:300px;border-radius:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:26px 20px;
+  background:repeating-linear-gradient(135deg,#241a15 0 14px,#1f1612 14px 28px);border:1px solid var(--line2);margin-bottom:16px;cursor:pointer}
+.reveal .tap{font-size:20px;font-weight:800}
+.reveal .tap .big{font-size:54px;display:block;margin-bottom:8px}
+.reveal.shown{background:var(--cream);color:#2a1206;border-color:var(--cream)}
+.reveal.shown.imp{background:radial-gradient(circle at 50% 30%,#ff5a64,#b3101c);color:#fff;border-color:#ff5a64}
+.reveal .lab{font-size:13px;text-transform:uppercase;letter-spacing:.1em;font-weight:800;opacity:.6;margin-bottom:10px}
+.reveal .word{font-size:clamp(30px,10vw,46px);font-weight:900;line-height:1.05;letter-spacing:-.02em;word-break:break-word}
+.reveal .catl{margin-top:14px;font-weight:700;opacity:.75}
+.reveal .hidehint{position:absolute;bottom:12px;left:0;right:0;font-size:12px;opacity:.55;font-weight:600}
+.starter{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.starter .num{width:48px;height:48px;border-radius:14px;background:var(--ember);color:#2a1206;font-weight:900;font-size:24px;display:flex;align-items:center;justify-content:center;flex:none}
+.result{display:none;margin-bottom:16px;border-color:var(--red)}
+.result.on{display:block}
+.result .big{font-size:28px;font-weight:900}
+.footer{margin-top:28px;text-align:center;font-size:12px;color:var(--dim)}
+.footer button{color:var(--muted);text-decoration:underline;font-size:13px;margin:0 6px}
+.help h3{margin-top:24px} .help p,.help li{color:#e2d3c6} .help ol,.help ul{padding-left:20px;margin:0 0 12px} .help li{margin-bottom:6px}
+.pass .who{font-size:64px;font-weight:900;color:var(--ember);line-height:1;margin:10px 0}
+.resume{border-color:var(--ember2)}
+</style>
+</head>
+<body>
+<main>
+
+<!-- INICIO -->
+<section class="screen" id="s-home">
+  <h1>Impos<span class="q">tor</span></h1>
+  <p class="sub">Cada uno con su celu. Funciona sin internet.</p>
+
+  <h3>¿Qué número de jugador sos?</h3>
+  <div class="seats" id="seats"></div>
+  <p class="small muted" style="margin-top:8px">Pónganse de acuerdo una vez (ej.: en orden de la ronda) y cada uno elige el suyo.</p>
+
+  <div style="height:14px"></div>
+  <button class="btn resume" id="btn-resume" hidden>Volver a mi ronda <span id="resume-code" class="muted"></span></button>
+  <button class="btn primary" data-go="setup" data-mode="multi"><span class="stack">Repartir nueva ronda<small>Te da un código para los demás</small></span></button>
+  <button class="btn" data-go="join"><span class="stack">Tengo un código<small>Lo dictó otro jugador</small></span></button>
+  <button class="btn ghost" data-go="setup" data-mode="solo">Jugar pasando un solo celular</button>
+
+  <div class="footer">
+    <button data-go="help">Cómo se juega · Instalar</button>
+    <div style="margin-top:8px">Versión de palabras: <b id="dver"></b> · <span id="nwords"></span> palabras</div>
+  </div>
+</section>
+
+<!-- OPCIONES -->
+<section class="screen" id="s-setup">
+  <button class="back" data-go="home">← Volver</button>
+  <h2 id="setup-title">Nueva ronda</h2>
+  <div class="panel">
+    <div class="row">
+      <div><div class="lbl">Jugadores</div></div>
+      <div class="stepper"><button data-step="players" data-d="-1">−</button><output id="o-players">4</output><button data-step="players" data-d="1">+</button></div>
+    </div>
+    <div class="row">
+      <div><div class="lbl">Impostores</div></div>
+      <div class="stepper"><button data-step="impostors" data-d="-1">−</button><output id="o-impostors">1</output><button data-step="impostors" data-d="1">+</button></div>
+    </div>
+    <div class="row">
+      <div><div class="lbl">El impostor ve la categoría</div><div class="hint">Si no, no sabe ni de qué se habla</div></div>
+      <label class="switch"><input type="checkbox" id="o-hint"></label>
+    </div>
+    <div class="row">
+      <div><div class="lbl">Mostrar categorías +18</div></div>
+      <label class="switch"><input type="checkbox" id="o-adult"></label>
+    </div>
+  </div>
+
+  <h3>Categorías <span id="cat-count" style="text-transform:none;letter-spacing:0"></span></h3>
+  <div class="chips">
+    <button class="chip" id="cats-all">Todas</button>
+    <button class="chip" id="cats-none">Ninguna</button>
+  </div>
+  <p class="small muted">Si elegís varias, cada ronda sale una al azar.</p>
+  <div class="cats" id="cats"></div>
+  <div class="err" id="setup-err"></div>
+
+  <div class="sticky"><button class="btn primary" id="btn-generate" style="margin:0">Generar ronda</button></div>
+</section>
+
+<!-- CODIGO DEL QUE REPARTE -->
+<section class="screen" id="s-host">
+  <button class="back" data-go="home">← Inicio</button>
+  <h2>Código de la ronda</h2>
+  <p class="muted">Decíselo en voz alta a los demás. Cada uno lo pone en su celu con <b>“Tengo un código”</b>.</p>
+  <div class="code" id="host-code"></div>
+  <button class="btn primary" id="btn-host-role">Ver mi rol →</button>
+  <p class="small muted" style="text-align:center">Vos también jugás: tu celu solo te muestra lo tuyo.</p>
+</section>
+
+<!-- INGRESAR CODIGO -->
+<section class="screen" id="s-join">
+  <button class="back" data-go="home">← Volver</button>
+  <h2>Ingresá el código</h2>
+  <input class="codein" id="code-in" maxlength="10" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="XXX XXXX" inputmode="text">
+  <div class="err" id="join-err"></div>
+  <p class="small muted" style="margin-top:10px">Sos el jugador <b id="join-seat"></b> · <button class="small" style="text-decoration:underline;color:var(--ember2)" data-go="home">cambiar</button></p>
+  <div style="height:8px"></div>
+  <button class="btn primary" id="btn-join">Ver mi rol →</button>
+</section>
+
+<!-- ROL -->
+<section class="screen" id="s-role">
+  <button class="back" data-go="home">← Inicio</button>
+  <div class="meta" id="role-meta"></div>
+  <div class="reveal" id="card"></div>
+  <div class="starter"><div class="num" id="starter-num"></div><div><b id="starter-txt">Empieza a hablar</b><div class="small muted">y sigue en el sentido de las agujas del reloj</div></div></div>
+  <div class="panel result" id="result"></div>
+  <button class="btn danger" id="btn-reveal">Revelar quién era el impostor</button>
+  <button class="btn primary" data-go="setup" data-mode="multi">Repartir otra ronda</button>
+  <button class="btn" data-go="join">Ingresar otro código</button>
+</section>
+
+<!-- UN SOLO CELULAR -->
+<section class="screen pass" id="s-solo">
+  <button class="back" data-go="home">← Inicio</button>
+  <div id="solo-body"></div>
+</section>
+
+<!-- AYUDA -->
+<section class="screen help" id="s-help">
+  <button class="back" data-go="home">← Volver</button>
+  <h2>Cómo se juega</h2>
+  <ol>
+    <li>Cada uno elige su <b>número de jugador</b> en el inicio (una sola vez, queda guardado).</li>
+    <li>Uno toca <b>Repartir nueva ronda</b>, elige categorías y le sale un <b>código</b>. Lo dice en voz alta.</li>
+    <li>Los demás tocan <b>Tengo un código</b> y lo escriben. Todos tocan su tarjeta para ver su rol.</li>
+    <li>Todos ven la misma palabra, menos el impostor, que ve <b>“SOS EL IMPOSTOR”</b>.</li>
+    <li>Empezando por quien diga la app, cada uno dice una palabra o pista sobre la palabra secreta, sin ser tan obvio que el impostor la adivine.</li>
+    <li>Después de una o varias vueltas, votan quién es el impostor. Si lo agarran, el impostor tiene una última chance: si adivina la palabra, gana igual.</li>
+    <li>Tocan <b>Revelar</b> para ver quién era. Cualquiera puede repartir la ronda siguiente.</li>
+  </ol>
+  <h3>Sin internet</h3>
+  <p>La app no necesita internet para jugar: el código ya trae todo y cada celu calcula su rol solo. Lo único que hace falta es <b>abrir la página una vez con internet antes del viaje</b> e instalarla:</p>
+  <ul>
+    <li><b>Android (Chrome):</b> menú ⋮ → <b>Instalar app</b> o <b>Agregar a pantalla principal</b>.</li>
+    <li><b>iPhone (Safari):</b> botón compartir → <b>Agregar a inicio</b>.</li>
+  </ul>
+  <p id="offline-status" class="small muted"></p>
+  <h3>Si un código no anda</h3>
+  <p>Fijate que esté bien escrito. Si sigue sin andar, comparen la <b>versión de palabras</b> que aparece abajo en el inicio: tiene que ser la misma en todos los celus. Si no, abran la app con internet para que se actualice.</p>
+  <h3>Opciones</h3>
+  <p>Hay de 3 a 10 jugadores y de 1 a 3 impostores (los impostores no saben quiénes son los otros). Si se apaga la pantalla o se cierra la app, la ronda queda guardada.</p>
+</section>
+
+</main>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
